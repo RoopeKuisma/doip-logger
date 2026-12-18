@@ -1,0 +1,15 @@
+[package]
+name = "doip-uds"
+version = "0.1.0"
+edition = "2021"
+description = "Async ISO 13400-2 DoIP and ISO 14229-1 UDS diagnostic client and simulator"
+license = "MIT"
+
+[dependencies]
+bytes = "1.9"
+serde = { version = "1.0", features = ["derive"] }
+thiserror = "2.0"
+tokio = { version = "1.43", features = ["net", "time", "io-util", "sync", "macros", "rt"] }
+
+[dev-dependencies]
+tokio = { version = "1.43", features = ["full"] }
