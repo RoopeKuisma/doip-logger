@@ -133,31 +133,40 @@ pub fn spawn_logger_task(
                         *ecu_supports_batch.get(&ecu_addr).unwrap_or(&true) && ecu_channels.len() > 1;
 
                     if try_batch {
-                        let dids: Vec<u16> = ecu_channels.iter().map(|c| c.did).collect();
-                        let lens: Vec<(u16, usize)> = ecu_channels
-                            .iter()
-                            .map(|c| (c.did, c.encoding.byte_len()))
-                            .collect();
-                        let req = build_read_dids(&dids);
-                        match tx.send_uds(ecu_addr, &req).await {
-                            Ok(resp) => match parse_multi_did_response(&lens, &resp) {
-                                Ok(parsed) => {
-                                    for (ch, (_, raw)) in ecu_channels.iter().zip(parsed.iter()) {
-                                        if let Some(val) = ch.decode_value(raw) {
-                                            values.insert(ch.id.clone(), val);
+                        const MAX_DIDS_PER_BATCH: usize = 8;
+                        let mut batch_ok = true;
+                        for chunk in ecu_channels.chunks(MAX_DIDS_PER_BATCH) {
+                            let dids: Vec<u16> = chunk.iter().map(|c| c.did).collect();
+                            let lens: Vec<(u16, usize)> = chunk
+                                .iter()
+                                .map(|c| (c.did, c.encoding.byte_len()))
+                                .collect();
+                            let req = build_read_dids(&dids);
+                            match tx.send_uds(ecu_addr, &req).await {
+                                Ok(resp) => match parse_multi_did_response(&lens, &resp) {
+                                    Ok(parsed) => {
+                                        for (ch, (_, raw)) in chunk.iter().zip(parsed.iter()) {
+                                            if let Some(val) = ch.decode_value(raw) {
+                                                values.insert(ch.id.clone(), val);
+                                            }
                                         }
                                     }
-                                    continue;
-                                }
+                                    Err(_) => {
+                                        // ECU may not support multi-DID batching; fall back to single-DID.
+                                        ecu_supports_batch.insert(ecu_addr, false);
+                                        batch_ok = false;
+                                        break;
+                                    }
+                                },
                                 Err(_) => {
-                                    // ECU may not support multi-DID batching; fall back to single-DID.
-                                    ecu_supports_batch.insert(ecu_addr, false);
+                                    error_count += 1;
+                                    batch_ok = false;
+                                    break;
                                 }
-                            },
-                            Err(_) => {
-                                error_count += 1;
-                                continue;
                             }
+                        }
+                        if batch_ok {
+                            continue;
                         }
                     }
 

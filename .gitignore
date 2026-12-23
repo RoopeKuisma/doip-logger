@@ -13,3 +13,4 @@
 # Diagnostic log outputs
 *.csv
 *.jsonl
+docs/
